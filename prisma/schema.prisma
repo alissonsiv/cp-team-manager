@@ -1,0 +1,209 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  GLOBAL_ADMIN
+  MEMBER
+}
+
+enum Platform {
+  CODEFORCES
+  LEETCODE
+  ATCODER
+  BEECROWD
+  CSES
+  OUTRO
+}
+
+enum Difficulty {
+  FACIL
+  MEDIO
+  DIFICIL
+  MUITO_DIFICIL
+}
+
+enum ProposalStatus {
+  PENDENTE
+  VISUALIZADO
+  TENTOU
+  FEITO
+  DESCARTADO
+}
+
+enum NotificationType {
+  PROBLEM_PROPOSED
+  PROPOSAL_STATUS_UPDATED
+}
+
+model Team {
+  id               String            @id @default(cuid())
+  name             String
+  slug             String            @unique
+  inviteCode       String            @unique
+  description      String?
+  maxMembers       Int               @default(3)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  members          User[]
+  problemLogs      ProblemLog[]
+  proposedProblems ProposedProblem[]
+}
+
+model User {
+  id                 String              @id @default(cuid())
+  name               String
+  email              String              @unique
+  passwordHash       String?
+  emailVerifiedAt    DateTime?
+  role               UserRole            @default(MEMBER)
+  teamId             String?
+  team               Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  cfHandle           String?
+  lcHandle           String?
+  cfLastSyncedAt     DateTime?
+  lcLastSyncedAt     DateTime?
+  avatarColor        String              @default("#6366f1")
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  problemLogs        ProblemLog[]
+  proposedByMe       ProposedProblem[]   @relation("Proposer")
+  proposedToMe       ProposedProblem[]   @relation("Assignee")
+  notifications      Notification[]
+  verificationTokens VerificationToken[]
+
+  @@index([teamId])
+  @@index([teamId, createdAt])
+}
+
+model VerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String    @unique
+  code      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([userId, usedAt, createdAt(sort: Desc)])
+}
+
+model Topic {
+  id               String            @id @default(cuid())
+  name             String            @unique
+  slug             String            @unique
+  color            String            @default("#3b82f6")
+  isDefault        Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+
+  problemLogs      ProblemLog[]      @relation("ProblemLogTopics")
+  proposedProblems ProposedProblem[] @relation("ProposedProblemTopics")
+}
+
+model ProblemLog {
+  id                  String            @id @default(cuid())
+  teamId              String
+  team                Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId              String
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title               String
+  url                 String
+  platform            Platform          @default(OUTRO)
+  externalId          String?
+  externalRating      Int?
+  perceivedDifficulty Difficulty?
+  hideTopicsUntilSolved Boolean        @default(false)
+  hideDifficultyUntilSolved Boolean    @default(false)
+  solved              Boolean           @default(true)
+  notes               String?           @db.Text
+  solutionUrl         String?
+  solutionCode        String?           @db.Text
+  hasSolutionCode     Boolean           @default(false)
+  needsReview         Boolean           @default(false)
+  reviewedAt          DateTime?
+  attemptCount        Int               @default(1)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  topics              Topic[]           @relation("ProblemLogTopics")
+  fromProposals       ProposedProblem[] @relation("ProposalResultLog")
+
+  @@index([needsReview])
+  @@index([teamId, externalId])
+  @@index([teamId, url])
+  @@index([teamId, userId, externalId])
+  @@index([teamId, userId, createdAt(sort: Desc)])
+  @@index([teamId, solved, createdAt(sort: Desc)])
+  @@index([teamId, platform, createdAt(sort: Desc)])
+  @@index([teamId, createdAt])
+  @@index([teamId, reviewedAt])
+  @@index([teamId, needsReview, createdAt])
+  @@index([userId, teamId, needsReview])
+}
+
+model ProposedProblem {
+  id                  String         @id @default(cuid())
+  teamId              String
+  team                Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  proposerId          String
+  proposer            User           @relation("Proposer", fields: [proposerId], references: [id], onDelete: Cascade)
+  assigneeId          String
+  assignee            User           @relation("Assignee", fields: [assigneeId], references: [id], onDelete: Cascade)
+  title               String
+  url                 String
+  platform            Platform       @default(OUTRO)
+  externalId          String?
+  suggestedDifficulty Difficulty?
+  hideDetailsUntilSolved Boolean @default(false)
+  hideTopicsUntilSolved Boolean @default(false)
+  message             String?        @db.Text
+  status              ProposalStatus @default(PENDENTE)
+  resultingLogId      String?
+  resultingLog        ProblemLog?    @relation("ProposalResultLog", fields: [resultingLogId], references: [id], onDelete: SetNull)
+  viewedAt            DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  topics              Topic[]        @relation("ProposedProblemTopics")
+  notifications       Notification[]
+
+  @@index([teamId])
+  @@index([teamId, createdAt(sort: Desc)])
+  @@index([teamId, status])
+  @@index([teamId, assigneeId, status])
+  @@index([teamId, externalId])
+  @@index([teamId, url])
+  @@index([resultingLogId])
+  @@index([assigneeId, status])
+  @@index([assigneeId, externalId, status])
+  @@index([proposerId])
+}
+
+model Notification {
+  id                String           @id @default(cuid())
+  userId            String
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type              NotificationType
+  title             String
+  body              String
+  link              String           @default("/propostos")
+  read              Boolean          @default(false)
+  emailSent         Boolean          @default(false) // Future email notification hook
+  proposedProblemId String?
+  proposedProblem   ProposedProblem? @relation(fields: [proposedProblemId], references: [id], onDelete: Cascade)
+  createdAt         DateTime         @default(now())
+
+  @@index([userId, read])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([proposedProblemId])
+}
